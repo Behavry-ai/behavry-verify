@@ -2,7 +2,7 @@
 
 ``tests/vectors/producer_vectors.json`` was written by the Behavry backend's
 OWN functions (see ``tests/vectors/generate_vectors.py`` for exactly which),
-over decision rows at every hash_version v1..v9, an authorization record and
+over decision rows at every hash_version v1..v11, an authorization record and
 an observation. These tests assert that this repo's independent port in
 :mod:`behavry_verify.hashbody` reproduces every byte.
 
@@ -40,7 +40,38 @@ DECISIONS = VECTORS["decisions"]
 
 def test_vectors_cover_every_hash_version():
     versions = sorted(d["exported"]["hash_version"] for d in DECISIONS)
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 11, 11]
+
+
+def _vector(event_id):
+    return next(d for d in DECISIONS if d["exported"]["id"] == event_id)
+
+
+@pytest.mark.parametrize(
+    "event_id, field, value",
+    [
+        ("evt-v10", "prior_refusal_event_id", None),  # refusal link removed
+        ("evt-v10", "refusal_match_verdict", "deny"),
+        ("evt-v11-git", "policy_git_commit", "f" * 40),  # a different commit
+        ("evt-v11-git", "policy_git_reviewed", False),  # review flag flipped
+        ("evt-v11-git", "policy_git_reviewed", None),  # true -> null
+        ("evt-v11-git", "policy_git_pinned", True),  # pin added
+        ("evt-v11-pinned", "policy_git_pinned", False),  # pin hidden
+        ("evt-v11-none", "policy_git_pinned", False),  # null -> false
+        ("evt-v11-none", "policy_git_commit", "a" * 40),  # binding added afterwards
+    ],
+)
+def test_editing_a_v10_or_v11_signed_field_breaks_the_hash(event_id, field, value):
+    exported = dict(_vector(event_id)["exported"])
+    assert recompute_decision_event_hash(exported) == exported["event_hash"]
+    exported[field] = value
+    assert recompute_decision_event_hash(exported) != exported["event_hash"]
+
+
+def test_a_v9_row_ignores_the_v10_and_v11_columns():
+    exported = dict(_vector("evt-v9-enforce")["exported"])
+    exported.update(resource_key="anything", policy_git_commit="f" * 40, policy_git_reviewed=True)
+    assert recompute_decision_event_hash(exported) == exported["event_hash"]
 
 
 @pytest.mark.parametrize(

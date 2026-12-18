@@ -43,6 +43,8 @@ from behavry.audit.service import (
     normalize_hashed_time,
     signals_hash_for_row,
     v8_fields_for_row,
+    v10_fields_for_row,
+    v11_fields_for_row,
 )
 from behavry.audit.signer import canonical_signing_bytes_agent_claim
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -65,6 +67,8 @@ _ALL_ROW_FIELDS = (
     "args_digest", "opa_input_digest", "policy_bundle_digest",
     "authorization_record_id", "authorization_hash", "execution_status",
     "response_digest", "enforcement_posture", "observed_verdict",
+    "resource_key", "prior_refusal_event_id", "refusal_match_verdict",
+    "policy_git_sync_id", "policy_git_commit", "policy_git_pinned", "policy_git_reviewed",
 )
 
 
@@ -103,6 +107,8 @@ def _producer_canonical(row: SimpleNamespace) -> str:
         **v8_fields_for_row(row),
         enforcement_posture=row.enforcement_posture,
         observed_verdict=row.observed_verdict,
+        **v10_fields_for_row(row),
+        **v11_fields_for_row(row),
     )
 
 
@@ -199,6 +205,36 @@ def main() -> None:
              target="/etc/payment-config.yaml", previous_hash="a" * 64,
              args_digest="fedcba9876543210" * 4, execution_status="success",
              enforcement_posture="monitor", observed_verdict="deny", **common),
+        # v10 (Sprint RFR): a second route to a refused resource, linked back
+        # to the refusal as the same attempt.
+        _row(id="evt-v10", hash_version=10, policy_result="escalate",
+             timestamp=datetime(2026, 9, 1, 12, 0, 8, 500000, tzinfo=UTC),
+             target="https://api.example.com/v1/payroll", previous_hash="b" * 64,
+             execution_status="not_forwarded", enforcement_posture="enforce",
+             resource_key="http:api.example.com/v1/payroll",
+             prior_refusal_event_id="evt-v9-enforce", refusal_match_verdict="escalate",
+             **common),
+        # v11 (Sprint POLICY-GIT): a decision governed by a reviewed Git commit,
+        # one under a pinned unreviewed commit, and one with no Git source
+        # (the tri-state flags are null, not false).
+        _row(id="evt-v11-git", hash_version=11, policy_result="deny",
+             timestamp=datetime(2026, 9, 1, 12, 0, 9, 250000, tzinfo=UTC),
+             target="db:orders", previous_hash="c" * 64,
+             execution_status="not_forwarded", enforcement_posture="enforce",
+             policy_git_sync_id="5d1a2b3c-0000-4000-8000-000000000214",
+             policy_git_commit="a1b2c3d" + "0" * 33,
+             policy_git_pinned=False, policy_git_reviewed=True, **common),
+        _row(id="evt-v11-pinned", hash_version=11, policy_result="allow",
+             timestamp=datetime(2026, 9, 1, 12, 0, 10, tzinfo=UTC),  # zero micros
+             target="db:orders", previous_hash="d" * 64,
+             execution_status="success", enforcement_posture="enforce",
+             policy_git_sync_id="5d1a2b3c-0000-4000-8000-000000000215",
+             policy_git_commit="f" * 40,
+             policy_git_pinned=True, policy_git_reviewed=False, **common),
+        _row(id="evt-v11-none", hash_version=11, policy_result="allow",
+             timestamp=datetime(2026, 9, 1, 12, 0, 10, 500000, tzinfo=UTC),
+             target="/tmp/d.txt", previous_hash="e" * 64,
+             execution_status="success", enforcement_posture="enforce", **common),
     ]
 
     decisions = []
