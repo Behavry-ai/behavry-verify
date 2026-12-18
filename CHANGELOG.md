@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.16.0
+
+Decision `hash_version` 10 and 11. Producer changes in Behavry-ai/behavry
+(Sprint RFR for v10; Sprint POLICY-GIT, Behavry-ai/behavry#1152, for v11).
+A package carrying a v10 or v11 decision used to fail `event_content` with
+"this verifier supports up to v9".
+
+### Added
+
+- **v10 (Sprint RFR):** the decision body covers `resource_key`,
+  `prior_refusal_event_id` and `refusal_match_verdict`, so the link from a
+  second route back to an earlier refusal of the same resource cannot be added,
+  removed or redirected on a stored row.
+- **v11 (Sprint POLICY-GIT):** the decision body covers the tenant's Git commit
+  that governed the decision: `policy_git_sync_id`, `policy_git_commit`,
+  `policy_git_pinned` and `policy_git_reviewed`. The two flags are tri-state
+  and are never coerced: `null` (no Git source governed the decision) is not
+  `false`. Editing the commit, or flipping the pin or review flag, fails
+  `event_content`.
+- `MAX_DECISION_HASH_VERSION` is 11. Rows at v1 to v9 rebuild exactly as before.
+
+### Tests
+
+- `tests/vectors/producer_vectors.json` regenerated from the Behavry producer
+  with a v10 row and three v11 rows (reviewed commit, pinned unreviewed commit,
+  no Git source). The v1 to v9 canonical bodies and hashes are byte-identical
+  to the previous vectors; their exported rows gain the new fields as `null`,
+  as the current exporter writes them.
+- `tests/test_vectors.py`: editing any v10 or v11 field breaks the hash, and a
+  v9 row ignores the new columns.
+
 ## 0.15.0
 
 BEH-202 (Strix #66, CWE-347): an event with no signature is unattested, not a

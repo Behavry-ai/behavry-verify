@@ -49,6 +49,8 @@ __all__ = [
     "AUTHORIZATION_CLAIM",
     "MAX_DECISION_HASH_VERSION",
     "V8_DECISION_FIELDS",
+    "V10_DECISION_FIELDS",
+    "V11_DECISION_FIELDS",
     "authorization_canonical_body",
     "canonical_signing_bytes_agent_claim",
     "compute_event_hash",
@@ -64,7 +66,7 @@ __all__ = [
 
 #: Highest decision ``hash_version`` this verifier can rebuild. Mirrors
 #: ``CURRENT_DECISION_HASH_VERSION`` in ``backend/behavry/audit/service.py``.
-MAX_DECISION_HASH_VERSION = 9
+MAX_DECISION_HASH_VERSION = 11
 
 #: Mirrors ``backend/behavry/audit/evidence.py::AUTHORIZATION_CLAIM``.
 AUTHORIZATION_CLAIM = "authorization"
@@ -80,6 +82,21 @@ V8_DECISION_FIELDS: tuple[str, ...] = (
     "authorization_hash",
     "execution_status",
     "response_digest",
+)
+
+#: Mirrors ``backend/behavry/audit/service.py::V10_DECISION_FIELDS`` (Sprint RFR).
+V10_DECISION_FIELDS: tuple[str, ...] = (
+    "resource_key",
+    "prior_refusal_event_id",
+    "refusal_match_verdict",
+)
+
+#: Mirrors ``backend/behavry/audit/service.py::V11_DECISION_FIELDS`` (Sprint POLICY-GIT).
+V11_DECISION_FIELDS: tuple[str, ...] = (
+    "policy_git_sync_id",
+    "policy_git_commit",
+    "policy_git_pinned",
+    "policy_git_reviewed",
 )
 
 
@@ -214,6 +231,13 @@ def decision_canonical_body(event: dict[str, Any]) -> str:
     * v9 (Sprint MSP-1): + enforcement_posture (the tenant's posture when the
       decision was made) and observed_verdict (what enforcement would have done,
       set only when monitor mode let the call through)
+    * v10 (Sprint RFR): + :data:`V10_DECISION_FIELDS` (resource_key, the
+      prior_refusal_event_id this call is the same attempt as, and
+      refusal_match_verdict)
+    * v11 (Sprint POLICY-GIT): + :data:`V11_DECISION_FIELDS`, the tenant's Git
+      commit that governed the decision: policy_git_sync_id, policy_git_commit,
+      and the tri-state policy_git_pinned / policy_git_reviewed (null, meaning
+      no Git source governed the decision, is not false)
     """
     version = decision_hash_version(event)
     body: dict[str, Any] = {
@@ -259,6 +283,13 @@ def decision_canonical_body(event: dict[str, Any]) -> str:
     if version >= 9:
         body["enforcement_posture"] = event.get("enforcement_posture")
         body["observed_verdict"] = event.get("observed_verdict")
+    if version >= 10:
+        for field in V10_DECISION_FIELDS:
+            body[field] = event.get(field)
+    if version >= 11:
+        # null / false / true are three distinct values. Never coerce.
+        for field in V11_DECISION_FIELDS:
+            body[field] = event.get(field)
     return json.dumps(body, sort_keys=True)
 
 
