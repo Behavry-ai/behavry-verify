@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.15.0
+
+BEH-202 (Strix #66, CWE-347): an event with no signature is unattested, not a
+pass. Producer change in Behavry-ai/behavry#1148.
+
+### Fixed
+
+- **Stripped event signatures no longer verify.** `event_signatures` counted
+  only events that still carried a signature. Deleting every signature turned
+  the check into a skip, and the package came back VERIFIED. Producers now
+  state `signed_event_count` inside the signed manifest; fewer signatures than
+  that fails ("event signatures removed after signing"), and so does a
+  non-integer claim.
+- **Older packages say what was not checked.** A package that predates the
+  claim cannot show whether a missing signature was removed, so a shortfall
+  there is now a warning that names the unattested events, instead of a skip
+  (no signatures) or a pass (some). The verdict still rests on the manifest
+  signature, and for 1.2+ on `event_content`, which already recomputes each
+  decision row from its own fields.
+- **Failures name the right event.** The event number counted only signed
+  events, so it pointed at the wrong row once any event was unsigned. It is
+  now the event's position in the timeline.
+
+### Tests
+
+- `tests/test_unattested_events.py`, including the finding's proof of
+  concept. `PackageBuilder(signed_event_count=True)` writes the claim.
+
 ## 0.14.0
 
 Decision `hash_version` 9 (Behavry Sprint MSP-1, producer commit `b6f344d8`,

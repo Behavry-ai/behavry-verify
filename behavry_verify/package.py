@@ -549,7 +549,7 @@ def verify_package(
         )
 
     # -- 5. Per-event signatures ----------------------------------------------
-    _check_event_signatures(report, timeline, anchor, raw_public_key, public_key)
+    _check_event_signatures(report, timeline, anchor, raw_public_key, public_key, manifest)
 
     # -- 6. Hash chain walk (packages before 1.1 only) ------------------------
     #
@@ -715,27 +715,54 @@ def _check_event_signatures(
     anchor: dict[str, Any] | None,
     raw_public_key: bytes | None,
     manifest_key: bytes | None,
+    manifest: dict[str, Any] | None = None,
 ) -> None:
-    signed = [
-        e for e in timeline if isinstance(e, dict) and e.get("signature")
-    ]
-    if not signed:
-        report.add_skip(
+    """Check each event's own signature. An unsigned event is UNATTESTED.
+
+    BEH-202: an event with no signature was once simply left out of the count,
+    so deleting every signature turned a failing package into a skip and the
+    verdict stayed VERIFIED. The producer now states ``signed_event_count``
+    inside the signed manifest. When it does, fewer verified signatures than
+    that is a failure: signatures were removed after signing. A package that
+    predates the claim cannot be held to it, so a shortfall there is a warning
+    that names the unattested events, never a silent pass.
+    """
+    label = "Event signatures valid"
+    events = [e for e in timeline if isinstance(e, dict)]
+    claim = (manifest or {}).get("signed_event_count")
+    if claim is not None and (not isinstance(claim, int) or isinstance(claim, bool)):
+        report.add_fail(
+            "event_signatures", label, f"signed_event_count is not an integer: {claim!r}"
+        )
+        return
+    signed = [(i, e) for i, e in enumerate(events) if e.get("signature")]
+    unsigned = len(events) - len(signed)
+
+    if claim is not None and len(signed) < claim:
+        report.add_fail(
             "event_signatures",
-            "Event signatures valid",
-            "no events in this package carry a per-event signature",
+            label,
+            f"only {len(signed)} of {len(events)} events carry a signature, but the "
+            f"signed manifest claims signed_event_count={claim}: event signatures "
+            "removed after signing",
+        )
+        return
+    if not signed:
+        report.add_warn(
+            "event_signatures",
+            label,
+            f"none of the {len(events)} events carry a per-event signature, so each "
+            "is UNATTESTED; only the manifest signature over the Merkle root covers them",
         )
         return
     if anchor is None and raw_public_key is None and manifest_key is None:
         report.add_skip(
-            "event_signatures",
-            "Event signatures valid",
-            "no trust anchor or public key available",
+            "event_signatures", label, "no trust anchor or public key available"
         )
         return
 
     failures: list[str] = []
-    for index, event in enumerate(signed):
+    for index, event in signed:
         if anchor is not None:
             try:
                 key, _ = select_key_for_timestamp(
@@ -749,16 +776,24 @@ def _check_event_signatures(
         if not _verify_signature(key, str(event["signature"]), _event_payload(event)):
             failures.append(f"event #{index} ({event.get('id')!r}) signature failed")
 
-    if not failures:
-        report.add_pass(
-            "event_signatures",
-            "Event signatures valid",
-            f"{len(signed)} of {len(timeline)} events individually signed and verified",
-        )
-    else:
+    if failures:
         head = failures[0]
         extra = f" (+{len(failures) - 1} more)" if len(failures) > 1 else ""
-        report.add_fail("event_signatures", "Event signatures valid", head + extra)
+        report.add_fail("event_signatures", label, head + extra)
+    elif unsigned:
+        report.add_warn(
+            "event_signatures",
+            label,
+            f"{len(signed)} of {len(events)} events individually signed and verified; "
+            f"{unsigned} carry no signature and are UNATTESTED (this package predates "
+            "signed_event_count, so it cannot show whether they ever had one)",
+        )
+    else:
+        report.add_pass(
+            "event_signatures",
+            label,
+            f"{len(signed)} of {len(events)} events individually signed and verified",
+        )
 
 
 def _check_stored_flags(report: VerificationReport, components: dict[str, Any]) -> None:

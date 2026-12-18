@@ -98,6 +98,7 @@ class PackageBuilder:
         agents: int = 1,
         package_version: str = PACKAGE_VERSION,
         agentless: bool = False,
+        signed_event_count: bool = False,
     ) -> None:
         """``package_version`` defaults to 1.0 so existing tests keep exercising
         the legacy contiguity path unchanged.
@@ -116,6 +117,9 @@ class PackageBuilder:
         self.kid = KID
         self.package_version = package_version
         self.agentless = agentless
+        # BEH-202: state the signed-event count in the manifest, as producers
+        # from 2026-12-17 do. Off by default so older fixtures keep their shape.
+        self.signed_event_count = signed_event_count
         self.observer_private_key = Ed25519PrivateKey.generate()
         self.observer_public_hex = (
             self.observer_private_key.public_key().public_bytes_raw().hex()
@@ -404,6 +408,15 @@ class PackageBuilder:
                 timespec="microseconds"
             ),
             "event_count": len(self.events),
+            **(
+                {
+                    "signed_event_count": sum(
+                        1 for e in data_files["timeline.json"] if e.get("signature")
+                    )
+                }
+                if self.signed_event_count
+                else {}
+            ),
             "hash_algorithm": "sha256",
             "root_hash": merkle_root(event_hashes),
             "merkle_depth": merkle_depth(len(event_hashes)),
