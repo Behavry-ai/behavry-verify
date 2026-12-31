@@ -40,7 +40,7 @@ DECISIONS = VECTORS["decisions"]
 
 def test_vectors_cover_every_hash_version():
     versions = sorted(d["exported"]["hash_version"] for d in DECISIONS)
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 11, 11]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 11, 11, 12, 12, 12, 12]
 
 
 def _vector(event_id):
@@ -66,6 +66,38 @@ def test_editing_a_v10_or_v11_signed_field_breaks_the_hash(event_id, field, valu
     assert recompute_decision_event_hash(exported) == exported["event_hash"]
     exported[field] = value
     assert recompute_decision_event_hash(exported) != exported["event_hash"]
+
+
+@pytest.mark.parametrize(
+    "event_id, field, value",
+    [
+        ("evt-v12-lapsed", "obo_standing", "standing"),  # lapsed rewritten as standing
+        ("evt-v12-lapsed", "obo_reason", "standing"),
+        ("evt-v12-standing", "obo_grantor", "https://acme.okta.com/oauth2/default|00u-bob"),
+        ("evt-v12-standing", "obo_grant_id", None),  # grant removed
+        ("evt-v12-standing", "obo_checked_at", "2026-09-01T12:00:09.000000+00:00"),
+        ("evt-v12-claimed", "obo_standing", "standing"),  # a claim promoted to authority
+        ("evt-v12-off", "obo_standing", "none"),  # null -> a value
+    ],
+)
+def test_editing_a_v12_signed_field_breaks_the_hash(event_id, field, value):
+    exported = dict(_vector(event_id)["exported"])
+    assert recompute_decision_event_hash(exported) == exported["event_hash"]
+    exported[field] = value
+    assert recompute_decision_event_hash(exported) != exported["event_hash"]
+
+
+def test_obo_checked_at_is_hashed_as_the_stored_string():
+    """Respelling the same instant (no microseconds, Z suffix) is still an edit."""
+    exported = dict(_vector("evt-v12-standing")["exported"])
+    exported["obo_checked_at"] = "2026-09-01T12:00:10Z"
+    assert recompute_decision_event_hash(exported) != exported["event_hash"]
+
+
+def test_a_v11_row_ignores_the_v12_columns():
+    exported = dict(_vector("evt-v11-git")["exported"])
+    exported.update(obo_standing="lapsed", obo_grantor="x|y", obo_reason="grantor_suspended")
+    assert recompute_decision_event_hash(exported) == exported["event_hash"]
 
 
 def test_a_v9_row_ignores_the_v10_and_v11_columns():
