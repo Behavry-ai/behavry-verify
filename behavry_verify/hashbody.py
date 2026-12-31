@@ -51,6 +51,7 @@ __all__ = [
     "V8_DECISION_FIELDS",
     "V10_DECISION_FIELDS",
     "V11_DECISION_FIELDS",
+    "V12_DECISION_FIELDS",
     "authorization_canonical_body",
     "canonical_signing_bytes_agent_claim",
     "compute_event_hash",
@@ -66,7 +67,7 @@ __all__ = [
 
 #: Highest decision ``hash_version`` this verifier can rebuild. Mirrors
 #: ``CURRENT_DECISION_HASH_VERSION`` in ``backend/behavry/audit/service.py``.
-MAX_DECISION_HASH_VERSION = 11
+MAX_DECISION_HASH_VERSION = 12
 
 #: Mirrors ``backend/behavry/audit/evidence.py::AUTHORIZATION_CLAIM``.
 AUTHORIZATION_CLAIM = "authorization"
@@ -97,6 +98,15 @@ V11_DECISION_FIELDS: tuple[str, ...] = (
     "policy_git_commit",
     "policy_git_pinned",
     "policy_git_reviewed",
+)
+
+#: Mirrors ``backend/behavry/audit/service.py::V12_DECISION_FIELDS`` (Sprint OBO-1).
+V12_DECISION_FIELDS: tuple[str, ...] = (
+    "obo_grant_id",
+    "obo_grantor",
+    "obo_standing",
+    "obo_reason",
+    "obo_checked_at",
 )
 
 
@@ -238,6 +248,11 @@ def decision_canonical_body(event: dict[str, Any]) -> str:
       commit that governed the decision: policy_git_sync_id, policy_git_commit,
       and the tri-state policy_git_pinned / policy_git_reviewed (null, meaning
       no Git source governed the decision, is not false)
+    * v12 (Sprint OBO-1): + :data:`V12_DECISION_FIELDS`, on whose authority the
+      call ran and whether that authority still stood: obo_grant_id,
+      obo_grantor (``issuer|subject``), obo_standing, obo_reason and
+      obo_checked_at (an ISO-8601 string, hashed exactly as stored and never
+      reparsed). All null when the tenant's standing check was off
     """
     version = decision_hash_version(event)
     body: dict[str, Any] = {
@@ -289,6 +304,9 @@ def decision_canonical_body(event: dict[str, Any]) -> str:
     if version >= 11:
         # null / false / true are three distinct values. Never coerce.
         for field in V11_DECISION_FIELDS:
+            body[field] = event.get(field)
+    if version >= 12:
+        for field in V12_DECISION_FIELDS:
             body[field] = event.get(field)
     return json.dumps(body, sort_keys=True)
 

@@ -45,6 +45,7 @@ from behavry.audit.service import (
     v8_fields_for_row,
     v10_fields_for_row,
     v11_fields_for_row,
+    v12_fields_for_row,
 )
 from behavry.audit.signer import canonical_signing_bytes_agent_claim
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -69,6 +70,7 @@ _ALL_ROW_FIELDS = (
     "response_digest", "enforcement_posture", "observed_verdict",
     "resource_key", "prior_refusal_event_id", "refusal_match_verdict",
     "policy_git_sync_id", "policy_git_commit", "policy_git_pinned", "policy_git_reviewed",
+    "obo_grant_id", "obo_grantor", "obo_standing", "obo_reason", "obo_checked_at",
 )
 
 
@@ -109,6 +111,7 @@ def _producer_canonical(row: SimpleNamespace) -> str:
         observed_verdict=row.observed_verdict,
         **v10_fields_for_row(row),
         **v11_fields_for_row(row),
+        **v12_fields_for_row(row),
     )
 
 
@@ -234,6 +237,29 @@ def main() -> None:
         _row(id="evt-v11-none", hash_version=11, policy_result="allow",
              timestamp=datetime(2026, 9, 1, 12, 0, 10, 500000, tzinfo=UTC),
              target="/tmp/d.txt", previous_hash="e" * 64,
+             execution_status="success", enforcement_posture="enforce", **common),
+        # v12 (Sprint OBO-1): a call on a person's standing grant, one refused
+        # because the grantor was suspended, and one with the check off (nulls).
+        _row(id="evt-v12-standing", hash_version=12, policy_result="allow",
+             timestamp=datetime(2026, 9, 1, 12, 0, 11, 250000, tzinfo=UTC),
+             target="db:customers", previous_hash="f" * 64,
+             execution_status="success", enforcement_posture="enforce",
+             obo_grant_id="9c554256-0000-4000-8000-000000000216",
+             obo_grantor="https://idp.example.com/oauth2/default|00u-ana",
+             obo_standing="standing", obo_reason="standing",
+             # Zero microseconds spelled out: hashed as this exact text.
+             obo_checked_at="2026-09-01T12:00:10.000000+00:00", **common),
+        _row(id="evt-v12-lapsed", hash_version=12, policy_result="deny",
+             timestamp=datetime(2026, 9, 1, 12, 0, 12, tzinfo=UTC),  # zero micros
+             target="db:customers", previous_hash="0" * 64,
+             execution_status="not_forwarded", enforcement_posture="enforce",
+             obo_grant_id="9c554256-0000-4000-8000-000000000216",
+             obo_grantor="https://idp.example.com/oauth2/default|00u-ana",
+             obo_standing="lapsed", obo_reason="grantor_suspended",
+             obo_checked_at="2026-09-01T12:00:11.500000+00:00", **common),
+        _row(id="evt-v12-off", hash_version=12, policy_result="allow",
+             timestamp=datetime(2026, 9, 1, 12, 0, 12, 500000, tzinfo=UTC),
+             target="/tmp/e.txt", previous_hash="1" * 64,
              execution_status="success", enforcement_posture="enforce", **common),
     ]
 

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.17.0
+
+Decision `hash_version` 12. Producer change in Behavry-ai/behavry#1163 (Sprint
+OBO-1). A package carrying a v12 decision used to fail `event_content` with
+"this verifier supports up to v11".
+
+### Added
+
+- **v12 (Sprint OBO-1):** the decision body covers on whose authority the call
+  ran and whether that authority still stood: `obo_grant_id`, `obo_grantor`
+  (`issuer|subject`), `obo_standing`, `obo_reason` and `obo_checked_at`.
+  Rewriting a lapsed standing as `standing`, or naming another grantor, fails
+  `event_content`. `obo_checked_at` is hashed as the exact text stored. All
+  five are `null` when the tenant's standing check was off.
+- `MAX_DECISION_HASH_VERSION` is 12. Rows at v1 to v11 rebuild exactly as before.
+
+### Tests
+
+- `tests/vectors/producer_vectors.json` regenerated from the Behavry producer
+  with three v12 rows (standing grant, suspended grantor, check off). The v1 to
+  v11 canonical bodies and hashes are byte-identical to the previous vectors;
+  their exported rows gain the new fields as `null`, as the current exporter
+  writes them.
+- `tests/test_vectors.py`: editing any v12 field breaks the hash, a v11 row
+  ignores the new columns, and a version past the newest known one still fails.
+
 ## 0.16.0
 
 Decision `hash_version` 10 and 11. Producer changes in Behavry-ai/behavry

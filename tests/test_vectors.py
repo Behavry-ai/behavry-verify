@@ -2,7 +2,7 @@
 
 ``tests/vectors/producer_vectors.json`` was written by the Behavry backend's
 OWN functions (see ``tests/vectors/generate_vectors.py`` for exactly which),
-over decision rows at every hash_version v1..v11, an authorization record and
+over decision rows at every hash_version v1..v12, an authorization record and
 an observation. These tests assert that this repo's independent port in
 :mod:`behavry_verify.hashbody` reproduces every byte.
 
@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from behavry_verify.hashbody import (
     AUTHORIZATION_CLAIM,
+    MAX_DECISION_HASH_VERSION,
     authorization_canonical_body,
     canonical_signing_bytes_agent_claim,
     decision_canonical_body,
@@ -40,7 +41,7 @@ DECISIONS = VECTORS["decisions"]
 
 def test_vectors_cover_every_hash_version():
     versions = sorted(d["exported"]["hash_version"] for d in DECISIONS)
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 11, 11]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 11, 11, 12, 12, 12]
 
 
 def _vector(event_id):
@@ -59,9 +60,16 @@ def _vector(event_id):
         ("evt-v11-pinned", "policy_git_pinned", False),  # pin hidden
         ("evt-v11-none", "policy_git_pinned", False),  # null -> false
         ("evt-v11-none", "policy_git_commit", "a" * 40),  # binding added afterwards
+        ("evt-v12-lapsed", "obo_standing", "standing"),  # lapsed passed off as standing
+        ("evt-v12-lapsed", "obo_reason", "standing"),
+        ("evt-v12-standing", "obo_standing", None),
+        ("evt-v12-standing", "obo_grantor", "https://idp.example.com/oauth2/default|00u-bob"),
+        ("evt-v12-standing", "obo_grant_id", None),  # grant removed
+        ("evt-v12-standing", "obo_checked_at", "2026-09-01T12:00:10+00:00"),  # respelled
+        ("evt-v12-off", "obo_standing", "standing"),  # authority added afterwards
     ],
 )
-def test_editing_a_v10_or_v11_signed_field_breaks_the_hash(event_id, field, value):
+def test_editing_a_v10_to_v12_signed_field_breaks_the_hash(event_id, field, value):
     exported = dict(_vector(event_id)["exported"])
     assert recompute_decision_event_hash(exported) == exported["event_hash"]
     exported[field] = value
@@ -72,6 +80,28 @@ def test_a_v9_row_ignores_the_v10_and_v11_columns():
     exported = dict(_vector("evt-v9-enforce")["exported"])
     exported.update(resource_key="anything", policy_git_commit="f" * 40, policy_git_reviewed=True)
     assert recompute_decision_event_hash(exported) == exported["event_hash"]
+
+
+@pytest.mark.parametrize("event_id", ["evt-v11-git", "evt-v11-none"])
+def test_a_v11_row_ignores_the_v12_columns(event_id):
+    exported = dict(_vector(event_id)["exported"])
+    exported.update(obo_grant_id="g", obo_grantor="x|y", obo_standing="standing")
+    assert recompute_decision_event_hash(exported) == exported["event_hash"]
+
+
+def test_a_version_past_the_newest_known_fails_event_content():
+    row = dict(_vector("evt-v12-standing")["exported"])
+    row["hash_version"] = MAX_DECISION_HASH_VERSION + 1
+    report = verify_package(
+        {
+            "manifest.json": {"package_version": "1.2", "file_digests": {}},
+            "timeline.json": [row],
+        },
+        raw_public_key=base64.b64decode(VECTORS["behavry_public_key_b64"]),
+        trust_source=TrustSource.SUPPLIED_KEY,
+    )
+    statuses = {c.id: c.status for c in report.checks}
+    assert statuses["event_content"] is CheckStatus.FAIL, report.to_text()
 
 
 @pytest.mark.parametrize(
